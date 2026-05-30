@@ -235,7 +235,7 @@
 
 (test hello-string-looks-like-json-object
   "Sanity check that the handshake is a JSON object literal."
-  (let ((s live-reload-ws:*live-reload-hello-string*))
+  (let ((s live-reload-ws::*live-reload-hello-string*))
     (is (char= #\{ (char s 0)))
     (is (char= #\} (char s (1- (length s)))))
     (is (contains-p "\"protocols\":[" s))))

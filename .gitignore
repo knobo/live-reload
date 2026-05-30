@@ -1,0 +1,16 @@
+
+# Node / Playwright (E2E tests)
+node_modules/
+package-lock.json
+test-results/
+playwright-report/
+.playwright/
+
+# Common Lisp / ASDF build artifacts
+*.fasl
+*.lx64fsl
+.cache/
+.qlot/
+
+# Claude Code agent worktrees / session data
+.claude/

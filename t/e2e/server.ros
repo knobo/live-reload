@@ -1,0 +1,90 @@
+#!/bin/sh
+#|-*- mode:lisp -*-|#
+#|
+exec ros -Q -- $0 "$@"
+|#
+;;;; E2E launcher for the LiveReload server.
+;;;;
+;;;; Modeled on t/test-simple.ros. This script:
+;;;;   1. quickloads :live-reload
+;;;;   2. starts the LiveReload WebSocket/HTTP server on port 35729
+;;;;      (serves /livereload (ws), /livereload.js, /)
+;;;;   3. starts a SECOND tiny Clack/ningle app on a separate port that
+;;;;      serves a test HTML page which pulls in
+;;;;      <script src="http://localhost:35729/livereload.js"></script>
+;;;;   4. registers a watched file via (live-reload:add ...) so that
+;;;;      modifying it on disk triggers an inotify close-write -> reload
+;;;;      broadcast to every connected client.
+;;;;
+;;;; Configuration via environment variables (all optional):
+;;;;   LR_WATCH_FILE   absolute path of the file to watch + serve  (required by the JS test)
+;;;;   LR_PAGE_PORT    port for the test HTML page app   (default 35730)
+;;;;   LR_PAGE_FILE    absolute path of the HTML page to serve      (required by the browser test)
+;;;;
+;;;; The LiveReload server itself always listens on 35729 (the protocol default).
+
+(progn ;; init forms
+  (ros:ensure-asdf)
+  ;; Load the system from the asd next to this script's repo root so we test
+  ;; the worktree code, not whatever is in the quicklisp dist.
+  (let ((asd (merge-pathnames "../../live-reload.asd"
+                              (or *load-pathname* *load-truename*
+                                  #p"./"))))
+    (when (probe-file asd)
+      (asdf:load-asd (truename asd))))
+  #+quicklisp (ql:quickload '(:live-reload) :silent t))
+
+(defpackage :ros.script.lr-e2e
+  (:use :cl))
+(in-package :ros.script.lr-e2e)
+
+(defun getenv-or (name default)
+  (or (uiop:getenv name) default))
+
+(defun read-file-string (path)
+  (with-open-file (s path :direction :input :if-does-not-exist nil)
+    (when s
+      (let ((data (make-string (file-length s))))
+        (subseq data 0 (read-sequence data s))))))
+
+(defun make-page-app (page-file)
+  "A minimal ningle app serving the test HTML page at / and at its basename."
+  (let ((app (make-instance 'ningle:<app>)))
+    (flet ((html-response (params)
+             (declare (ignorable params))
+             (let ((body (or (read-file-string page-file)
+                             "<html><body>missing page</body></html>")))
+               (list 200 (list :content-type "text/html; charset=utf-8") (list body)))))
+      (setf (ningle:route app "/") #'html-response)
+      (setf (ningle:route app "/index.html") #'html-response))
+    app))
+
+(defun main (&rest argv)
+  (declare (ignorable argv))
+  (let* ((watch-file (getenv-or "LR_WATCH_FILE" "/tmp/lr-e2e-watched.html"))
+         (page-file  (uiop:getenv "LR_PAGE_FILE"))
+         (page-port  (parse-integer (getenv-or "LR_PAGE_PORT" "35730"))))
+
+    ;; 1+2. Start the LiveReload server (port 35729).
+    (live-reload-ws:start-live-reload)
+
+    ;; 3. Ensure the watched file exists, then register it for watching.
+    (unless (probe-file watch-file)
+      (with-open-file (s watch-file :direction :output :if-exists :supersede
+                                    :if-does-not-exist :create)
+        (write-string "<!-- watched file -->" s)))
+    (live-reload:add (pathname watch-file) (format nil "/~A" (file-namestring watch-file)))
+
+    ;; 4. Optionally serve the test HTML page on a second port.
+    (when page-file
+      (clack:clackup (make-page-app page-file)
+                     :port page-port :address "0.0.0.0"))
+
+    ;; Print a clear ready marker AND flush so the Node harness can detect it.
+    (format t "LR-E2E-READY ws=35729 page-port=~A watch=~A page=~A~%"
+            page-port watch-file (or page-file "<none>"))
+    (finish-output)
+
+    ;; Keep the process alive until killed by the test harness.
+    (loop (sleep 1))))
+;;; vim: set ft=lisp lisp:

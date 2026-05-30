@@ -5,7 +5,7 @@ exec ros -Q -- $0 "$@"
 |#
 ;;;; E2E launcher for the LiveReload server.
 ;;;;
-;;;; Modeled on t/t/test-simple.ros. This script:
+;;;; Modeled on t/test-simple.ros. This script:
 ;;;;   1. quickloads :live-reload
 ;;;;   2. starts the LiveReload WebSocket/HTTP server on port 35729
 ;;;;      (serves /livereload (ws), /livereload.js, /)
@@ -49,7 +49,7 @@ exec ros -Q -- $0 "$@"
 
 (defun make-page-app (page-file)
   "A minimal ningle app serving the test HTML page at / and at its basename."
-  (let ((app (make-instance 'ningle:app)))
+  (let ((app (make-instance 'ningle:<app>)))
     (flet ((html-response (params)
              (declare (ignorable params))
              (let ((body (or (read-file-string page-file)

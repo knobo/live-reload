@@ -10,11 +10,11 @@
 ;;;;   deterministic and order-independent.
 ;;;; * We never start the inotify watcher thread, the websocket server, or
 ;;;;   the clack/ningle web app, so no sockets / OS threads are created.
-;;;; * Internal (non-exported) symbols of the LIVE-RELOAD package are reached
-;;;;   with the double-colon `live-reload::' syntax on purpose: package.lisp
-;;;;   only exports START-LIVE-RELOAD and LIVE-RELOAD-MIDDLEWARE, but the
-;;;;   functions worth unit-testing (SEND-UPDATE-URL, ADD,
-;;;;   ADD-FILE-TO-LISTENER) are internal.
+;;;; * package.lisp exports ADD, RUN-THREAD, STOP, *LIVE-RELOAD-CLIENTS* and
+;;;;   SEND-UPDATE-URL.  Those are reached with single-colon `live-reload:'.
+;;;;   The remaining internals worth unit-testing (ADD-FILE-TO-LISTENER, the
+;;;;   *FILES* / *FILE-ADDER-MAILBOX* specials, and the MLCAR macro) are not
+;;;;   exported and are reached with the double-colon `live-reload::' syntax.
 ;;;;
 ;;;; What is intentionally NOT tested
 ;;;; --------------------------------
@@ -74,40 +74,40 @@
 
 (test send-update-url-json-format
   "A single client receives the exact LiveReload `reload' JSON payload."
-  (let ((live-reload::*live-reload-clients* (make-hash-table :test 'eql))
+  (let ((live-reload:*live-reload-clients* (make-hash-table :test 'eql))
         (client (make-instance 'fake-ws-client)))
-    (setf (gethash client live-reload::*live-reload-clients*) t)
-    (live-reload::send-update-url "/foo")
+    (setf (gethash client live-reload:*live-reload-clients*) t)
+    (live-reload:send-update-url "/foo")
     (is (string= "{\"command\":\"reload\",\"path\":\"/foo\",\"liveCSS\":\"true\"}"
                  (only-message client)))))
 
 (test send-update-url-uses-url-verbatim
   "The url is interpolated verbatim into the `path' field."
-  (let ((live-reload::*live-reload-clients* (make-hash-table :test 'eql))
+  (let ((live-reload:*live-reload-clients* (make-hash-table :test 'eql))
         (client (make-instance 'fake-ws-client)))
-    (setf (gethash client live-reload::*live-reload-clients*) t)
-    (live-reload::send-update-url "/assets/app.css")
+    (setf (gethash client live-reload:*live-reload-clients*) t)
+    (live-reload:send-update-url "/assets/app.css")
     (is (string= "{\"command\":\"reload\",\"path\":\"/assets/app.css\",\"liveCSS\":\"true\"}"
                  (only-message client)))))
 
 (test send-update-url-broadcasts-to-all-clients
   "Every connected client receives the same payload (broadcast)."
-  (let* ((live-reload::*live-reload-clients* (make-hash-table :test 'eql))
+  (let* ((live-reload:*live-reload-clients* (make-hash-table :test 'eql))
          (c1 (make-instance 'fake-ws-client))
          (c2 (make-instance 'fake-ws-client))
          (c3 (make-instance 'fake-ws-client))
          (expected "{\"command\":\"reload\",\"path\":\"/x\",\"liveCSS\":\"true\"}"))
     (dolist (c (list c1 c2 c3))
-      (setf (gethash c live-reload::*live-reload-clients*) t))
-    (live-reload::send-update-url "/x")
+      (setf (gethash c live-reload:*live-reload-clients*) t))
+    (live-reload:send-update-url "/x")
     (is (string= expected (only-message c1)))
     (is (string= expected (only-message c2)))
     (is (string= expected (only-message c3)))))
 
 (test send-update-url-no-clients-is-a-no-op
   "Broadcasting with zero connected clients must not signal an error."
-  (let ((live-reload::*live-reload-clients* (make-hash-table :test 'eql)))
-    (finishes (live-reload::send-update-url "/whatever"))))
+  (let ((live-reload:*live-reload-clients* (make-hash-table :test 'eql)))
+    (finishes (live-reload:send-update-url "/whatever"))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; add : enqueues the right message on the mailbox
@@ -117,7 +117,7 @@
   "ADD posts (path url in-close-write) onto the file-adder mailbox."
   (let ((live-reload::*file-adder-mailbox*
           (sb-concurrency:make-mailbox :name "test-file-adder")))
-    (live-reload::add #p"/tmp/x.html" "/x")
+    (live-reload:add #p"/tmp/x.html" "/x")
     (let ((msg (sb-concurrency:receive-message live-reload::*file-adder-mailbox*)))
       (is (equal #p"/tmp/x.html" (first msg)))
       (is (string= "/x" (second msg)))
@@ -128,7 +128,7 @@
   "STOP posts the \"stop\" sentinel onto the mailbox (loop-termination signal)."
   (let ((live-reload::*file-adder-mailbox*
           (sb-concurrency:make-mailbox :name "test-file-adder-stop")))
-    (live-reload::stop)
+    (live-reload:stop)
     (is (equal "stop"
                (sb-concurrency:receive-message live-reload::*file-adder-mailbox*)))))
 

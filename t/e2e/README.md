@@ -15,7 +15,7 @@ Both specs spin up and tear down their own Lisp server (`server.ros`).
 
 ## How it works
 
-`server.ros` (a Roswell script modeled on `t/t/test-simple.ros`):
+`server.ros` (a Roswell script modeled on `t/test-simple.ros`):
 
 1. `(ql:quickload :live-reload)` (loading the worktree's `live-reload.asd`).
 2. `(live-reload-ws:start-live-reload)` — listens on the protocol default

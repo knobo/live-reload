@@ -60,16 +60,15 @@ jobs:
 
       - name: Run FiveAM tests
         run: |
-          ros -e '(ql:quickload :live-reload)' \
-              -e '(handler-case (asdf:test-system :live-reload-test)
-                    (error () (format t "~&No live-reload-test system; falling back to t/test-live-reload.lisp~%")
-                             (load (merge-pathnames "t/test-live-reload.lisp"
-                                                    (uiop:getcwd)))))' \
-              -e '(let ((result (test-live-reload:run-live-reload-test)))
-                    (uiop:quit (if result 0 1)))'
+          ros -e '(ql:quickload :live-reload-test)' \
+              -e '(handler-case (progn (asdf:test-system :live-reload-test)
+                                       (uiop:quit 0))
+                    (error (e)
+                      (format *error-output* "~&Tests failed: ~a~%" e)
+                      (uiop:quit 1)))'
         env:
-          # FiveAM run! returns NIL when any check fails; the form above turns
-          # that into a non-zero exit so the job fails on test failures.
+          # live-reload-test.asd's TEST-OP signals an error when any FiveAM
+          # check fails; we catch it and exit non-zero so the job fails.
           CL_SOURCE_REGISTRY: ${{ github.workspace }}
 
   node-tests:

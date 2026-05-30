@@ -100,3 +100,8 @@ jobs:
           else
             echo "No static/js/livereload.js found; skipping node --check."
           fi
+
+      # Fail if the vendored LiveReload client drifts from its pinned hash.
+      # Offline check (sha256 only); see scripts/livereload.lock + THIRDPARTY.md.
+      - name: Verify vendored livereload.js against pinned hash
+        run: sh scripts/verify-livereload.sh

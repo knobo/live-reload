@@ -1,0 +1,4 @@
+# livereload.js pin — managed by scripts/lock-livereload.sh
+# upstream: https://github.com/livereload/livereload-js (MIT)
+version=2.3.0
+sha256=1e56a8bf50f1264dcdda902b0f610b65e68feb1b512f28d4cbc0dd1c2338be2e

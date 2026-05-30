@@ -212,7 +212,7 @@
   (is (equal '() (live-reload::mlcar (x '()) (* x x)))))
 
 ;;; ---------------------------------------------------------------------------
-;;; live-reload-ws:*live-reload-hello-string* : valid LiveReload handshake
+;;; live-reload-ws::*live-reload-hello-string* : valid LiveReload handshake
 ;;; ---------------------------------------------------------------------------
 
 (defun contains-p (needle haystack)
@@ -220,18 +220,18 @@
   (and (search needle haystack) t))
 
 (test hello-string-is-a-nonempty-string
-  (is (stringp live-reload-ws:*live-reload-hello-string*))
-  (is (plusp (length live-reload-ws:*live-reload-hello-string*))))
+  (is (stringp live-reload-ws::*live-reload-hello-string*))
+  (is (plusp (length live-reload-ws::*live-reload-hello-string*))))
 
 (test hello-string-announces-hello-command
   "The handshake must carry the \"hello\" command."
   (is (contains-p "\"command\":\"hello\""
-                  live-reload-ws:*live-reload-hello-string*)))
+                  live-reload-ws::*live-reload-hello-string*)))
 
 (test hello-string-declares-official-protocol
   "The handshake must advertise the official LiveReload v7 protocol url."
   (is (contains-p "http://livereload.com/protocols/official-7"
-                  live-reload-ws:*live-reload-hello-string*)))
+                  live-reload-ws::*live-reload-hello-string*)))
 
 (test hello-string-looks-like-json-object
   "Sanity check that the handshake is a JSON object literal."

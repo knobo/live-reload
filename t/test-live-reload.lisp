@@ -18,9 +18,6 @@
 ;;;;
 ;;;; What is intentionally NOT tested
 ;;;; --------------------------------
-;;;; * The `mlcar' macro mentioned in some design notes does not exist in the
-;;;;   source tree, so there is nothing to test; referencing it would break
-;;;;   compilation.
 ;;;; * The websocket / ningle routes and the live-reload-ws start/stop entry
 ;;;;   points are integration concerns (they bind sockets); they are left to
 ;;;;   the manual E2E demo scripts in t/test*.ros.
@@ -200,6 +197,19 @@
                   (is (member "/two" urls :test 'equal))
                   (is (= 2 (length urls)))))
            (inotify:close-inotify inot)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; mlcar : map-lambda-car syntactic sugar over mapcar
+;;; ---------------------------------------------------------------------------
+
+(test mlcar-maps-body-over-list
+  "(mlcar (x list) body) expands to (mapcar (lambda (x) body) list)."
+  (is (equal '(1 4 9)
+             (live-reload::mlcar (x '(1 2 3)) (* x x)))))
+
+(test mlcar-empty-list
+  "mlcar over the empty list yields the empty list."
+  (is (equal '() (live-reload::mlcar (x '()) (* x x)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; live-reload-ws:*live-reload-hello-string* : valid LiveReload handshake

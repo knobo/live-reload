@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+# Avoid wasting runners on superseded pushes to the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lisp-tests:
+    name: Lisp tests (SBCL via Roswell)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # iolib (pulled in transitively via inotify) grovels against libfixposix's
+      # C header lfp.h, so the -dev package and a C toolchain are mandatory.
+      - name: Install system dependencies (libfixposix, build tools)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfixposix-dev build-essential
+
+      # 40ants/setup-lisp installs Roswell + Quicklisp cleanly and lets us
+      # pin the Lisp implementation. It also wires up sensible caching.
+      - name: Set up Roswell + SBCL + Quicklisp
+        uses: 40ants/setup-lisp@v4
+        with:
+          asdf-system: live-reload
+        env:
+          LISP: sbcl-bin
+
+      # Cache Roswell (SBCL build + binaries) and the Quicklisp dist between runs.
+      # setup-lisp does some caching of its own, but caching ~/.roswell explicitly
+      # is cheap insurance and speeds up the heavy dependency download/compile.
+      - name: Cache Roswell and Quicklisp
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.roswell
+            ~/.cache/common-lisp
+          key: ${{ runner.os }}-roswell-${{ hashFiles('**/*.asd') }}
+          restore-keys: |
+            ${{ runner.os }}-roswell-
+
+      # Make the checkout resolvable by Quicklisp/ASDF as a local project.
+      - name: Link project into Quicklisp local-projects
+        run: |
+          mkdir -p ~/.roswell/local-projects
+          ln -sfn "$GITHUB_WORKSPACE" ~/.roswell/local-projects/live-reload
+
+      - name: Load the system (smoke test)
+        run: ros -e '(ql:quickload :live-reload)'
+
+      - name: Run FiveAM tests
+        run: |
+          ros -e '(ql:quickload :live-reload)' \
+              -e '(handler-case (asdf:test-system :live-reload-test)
+                    (error () (format t "~&No live-reload-test system; falling back to t/test-live-reload.lisp~%")
+                             (load (merge-pathnames "t/test-live-reload.lisp"
+                                                    (uiop:getcwd)))))' \
+              -e '(let ((result (test-live-reload:run-live-reload-test)))
+                    (uiop:quit (if result 0 1)))'
+        env:
+          # FiveAM run! returns NIL when any check fails; the form above turns
+          # that into a non-zero exit so the job fails on test failures.
+          CL_SOURCE_REGISTRY: ${{ github.workspace }}
+
+  node-tests:
+    name: Node tests (E2E / lint, if present)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install and run npm tests (if package.json exists)
+        run: |
+          if [ -f package.json ]; then
+            npm ci || npm install
+            npm test
+          else
+            echo "No package.json found; skipping npm tests."
+          fi
+
+      - name: Syntax-check livereload.js (if present)
+        run: |
+          if [ -f static/js/livereload.js ]; then
+            node --check static/js/livereload.js
+          else
+            echo "No static/js/livereload.js found; skipping node --check."
+          fi

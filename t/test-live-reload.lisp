@@ -243,19 +243,63 @@
 ;;; ---------------------------------------------------------------------------
 ;;; lack.middleware.live.reload:*lack-middleware-live-reload*
 ;;;
-;;; We verify the middleware is a callable app->app wrapper.  We do NOT drive a
-;;; request through it: the inner handler path calls
-;;; LIVE-RELOAD-WS:ENSURE-RUNNING, which would try to spin up the clack/ningle
-;;; web server.  Stubbing that out cleanly is server-startup territory and is
-;;; covered by the E2E layer, so it is deliberately out of scope here.
+;;; The middleware is an app->app wrapper.  Building the wrapper (funcalling it
+;;; with an inner app) calls LIVE-RELOAD-WS:ENSURE-RUNNING, which would boot
+;;; Hunchentoot and bind a socket on 35729 -- leaking a listening server after
+;;; the suite finishes.  The tests below stub ENSURE-RUNNING to a no-op (and
+;;; rebind *FILE-ADDER-MAILBOX*) so the suite stays hermetic: no server, no
+;;; socket, no global state touched.  Server startup itself is covered by the
+;;; E2E layer.
 ;;; ---------------------------------------------------------------------------
 
-(test middleware-is-a-function
-  (is (functionp lack.middleware.live.reload:*lack-middleware-live-reload*)))
+(defmacro with-stubbed-ensure-running (&body body)
+  "Run BODY with LIVE-RELOAD-WS:ENSURE-RUNNING temporarily replaced by a no-op,
+restoring the original definition afterwards."
+  (let ((saved (gensym "SAVED")))
+    `(let ((,saved (fdefinition 'live-reload-ws::ensure-running)))
+       (unwind-protect
+            (progn
+              (setf (fdefinition 'live-reload-ws::ensure-running)
+                    (lambda (&rest args) (declare (ignore args)) nil))
+              ,@body)
+         (setf (fdefinition 'live-reload-ws::ensure-running) ,saved)))))
 
-(test middleware-wraps-an-app-into-an-app
-  "Calling the middleware with an inner app returns another callable (app)."
-  (let* ((inner (lambda (env) (declare (ignore env)) '(200 () ("ok"))))
-         (wrapped (funcall lack.middleware.live.reload:*lack-middleware-live-reload*
-                           inner)))
-    (is (functionp wrapped))))
+(test middleware-is-a-function
+  "The middleware value is an app->app wrapper that yields a callable app."
+  (with-stubbed-ensure-running
+    (is (functionp lack.middleware.live.reload:*lack-middleware-live-reload*))
+    (is (functionp
+         (funcall lack.middleware.live.reload:*lack-middleware-live-reload*
+                  (lambda (env) (declare (ignore env)) '(200 () ("ok"))))))))
+
+(test middleware-registers-pathname-results-for-watching
+  "When the inner app returns a pathname body, the wrapped app registers that
+file for watching via LIVE-RELOAD:ADD with the request's :path-info url."
+  (with-stubbed-ensure-running
+    (let ((live-reload::*file-adder-mailbox*
+            (sb-concurrency:make-mailbox :name "test-mw")))
+      (let* ((page #p"/tmp/mw-page.html")
+             (inner (lambda (env)
+                      (declare (ignore env))
+                      (list 200 '(:content-type "text/html") page)))
+             (wrapped (funcall
+                       lack.middleware.live.reload:*lack-middleware-live-reload*
+                       inner)))
+        (is (functionp wrapped))
+        (funcall wrapped (list :path-info "/page"))
+        (is (equal (list page "/page" inotify:in-close-write)
+                   (sb-concurrency:receive-message-no-hang
+                    live-reload::*file-adder-mailbox*)))))))
+
+(test middleware-passes-through-non-pathname-results
+  "A non-pathname body is returned unchanged and registers nothing."
+  (with-stubbed-ensure-running
+    (let ((live-reload::*file-adder-mailbox*
+            (sb-concurrency:make-mailbox :name "test-mw-passthrough")))
+      (let* ((response (list 200 '(:content-type "text/plain") (list "hello")))
+             (wrapped (funcall
+                       lack.middleware.live.reload:*lack-middleware-live-reload*
+                       (lambda (env) (declare (ignore env)) response))))
+        (is (equal response (funcall wrapped (list :path-info "/x"))))
+        (is (null (sb-concurrency:receive-message-no-hang
+                   live-reload::*file-adder-mailbox*)))))))
